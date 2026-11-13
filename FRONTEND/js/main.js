@@ -1134,3 +1134,90 @@ document.addEventListener("DOMContentLoaded", function() {
         }
     }
 });
+
+
+// =====================================================================
+// GENERACION DE ORDEN VIRTUAL PDF
+// =====================================================================
+
+function descargarOrdenPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+
+    // 1. Leer datos que ya cargaste en el modal y localStorage
+    const ordenId = document.getElementById('modalOrdenId')?.textContent.trim() || 'ORD-000';
+    const nombre = document.getElementById('modalPacienteNombre')?.textContent.trim() || 'N/A';
+    const docPaciente = document.getElementById('modalPacienteDoc')?.textContent.trim() || '0000';
+    const fecNac = document.getElementById('modalPacienteFecNac')?.textContent.trim() || 'N/A';
+    const edad = document.getElementById('modalPacienteEdad')?.textContent.trim() || '';
+    const odontologo = document.getElementById('modalOdontologo')?.textContent.trim() || 'N/A';
+    const correo = document.getElementById('modalCorreoOdonto')?.textContent.trim() || 'N/A';
+    const formato = document.getElementById('modalFormato')?.textContent.trim() || 'N/A';
+    const fechaOrden = document.getElementById('modalFecha')?.textContent.trim() || '';
+
+    const estudios = JSON.parse(localStorage.getItem('rado_estudios_orden_json') || '[]');
+
+    // 2. Encabezado corporativo
+    doc.setFillColor(13, 71, 161); // Azul RADO
+    doc.rect(0, 0, 216, 26, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.setFont('helvetica', 'bold');
+    doc.text('CLÍNICA INTEGRAL RADO S.A.S', 14, 12);
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Orden de Servicio Radiológico  |  ${ordenId}`, 14, 19);
+
+    // 3. Bloque de datos del paciente y remisión
+    doc.setTextColor(33, 37, 41);
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'bold');
+    doc.text('DATOS DEL PACIENTE', 14, 36);
+    doc.text('DATOS DE REMISIÓN', 115, 36);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.text(`Nombre: ${nombre}`, 14, 43);
+    doc.text(`Documento: ${docPaciente}`, 14, 49);
+    doc.text(`F. Nacimiento: ${fecNac} (${edad} años)`, 14, 55);
+
+    doc.text(`Odontólogo: ${odontologo}`, 115, 43);
+    doc.text(`Correo: ${correo}`, 115, 49);
+    doc.text(`Formato: ${formato}  |  Fecha: ${fechaOrden}`, 115, 55);
+
+    // 4. Tabla automática multipágina de estudios
+    const filas = estudios.map((est, index) => [
+        index + 1,
+        est.nombre || '',
+        est.observacion || 'Sin observaciones'
+    ]);
+
+    doc.autoTable({
+        startY: 64,
+        head: [['#', 'Estudio Radiológico Solicitado', 'Observaciones']],
+        body: filas,
+        theme: 'grid',
+        headStyles: { fillColor: [13, 71, 161], textColor: 255, fontStyle: 'bold' },
+        styles: { fontSize: 9, cellPadding: 3 },
+        columnStyles: {
+            0: { cellWidth: 12, halign: 'center' },
+            1: { cellWidth: 95 },
+            2: { cellWidth: 81 }
+        },
+        margin: { left: 14, right: 14 }
+    });
+
+    // 5. Firma del profesional al final de la última tabla (salta de hoja si no cabe)
+    let finalY = doc.lastAutoTable.finalY + 25;
+    if (finalY > 255) {
+        doc.addPage();
+        finalY = 35;
+    }
+    doc.setDrawColor(100);
+    doc.line(68, finalY, 148, finalY);
+    doc.setFontSize(9);
+    doc.text('Firma del Profesional', 108, finalY + 5, { align: 'center' });
+
+    // 6. Descarga directa con el documento del paciente
+    doc.save(`Orden_RADO_${docPaciente}.pdf`);
+}
