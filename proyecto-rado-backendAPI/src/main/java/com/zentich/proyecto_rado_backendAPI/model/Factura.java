@@ -13,6 +13,9 @@ public class Factura {
     @Column(name = "id_factura")
     private Integer idFactura;
 
+    @Column(name = "numero_factura", length = 50)
+    private String numeroFactura;
+
     @Column(name = "fecha_factura")
     private Timestamp fechaFactura;
 
@@ -22,13 +25,15 @@ public class Factura {
     @Column(name = "id_orden")
     private Integer idOrden;
 
-    // --- NUEVO CAMPO PARA EL REPORTE ---
     @Column(name = "metodo_pago", length = 50)
     private String metodoPago;
 
     // --- GETTERS Y SETTERS ---
     public Integer getIdFactura() { return idFactura; }
     public void setIdFactura(Integer idFactura) { this.idFactura = idFactura; }
+
+    public String getNumeroFactura() { return numeroFactura; }
+    public void setNumeroFactura(String numeroFactura) { this.numeroFactura = numeroFactura; }
 
     public Timestamp getFechaFactura() { return fechaFactura; }
     public void setFechaFactura(Timestamp fechaFactura) { this.fechaFactura = fechaFactura; }
@@ -39,7 +44,6 @@ public class Factura {
     public Integer getIdOrden() { return idOrden; }
     public void setIdOrden(Integer idOrden) { this.idOrden = idOrden; }
 
-    // Getter y Setter del método de pago
     public String getMetodoPago() { return metodoPago; }
     public void setMetodoPago(String metodoPago) { this.metodoPago = metodoPago; }
 }
