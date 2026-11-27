@@ -87,87 +87,97 @@ public class FacturacionController {
     }
 
     // 3. BUSCAR FACTURA POR NÚMERO O ID (ADAPTABLE A COLUMNAS DE MYSQL)
-    @GetMapping("/buscar/{criterio}")
-    public ResponseEntity<?> buscarFactura(@PathVariable String criterio) {
-        try {
-            String clean = criterio.trim();
-            String sqlFactura = """
-                SELECT * FROM factura
-                WHERE UPPER(numero_factura) = UPPER(?) OR CAST(id_factura AS CHAR) = ?
-                LIMIT 1
-            """;
+ @GetMapping("/buscar/{criterio}")
+ public ResponseEntity<?> buscarFactura(@PathVariable String criterio) {
+     try {
+         String clean = criterio.trim();
+         String sqlFactura = """
+             SELECT * FROM factura
+             WHERE UPPER(numero_factura) = UPPER(?) OR CAST(id_factura AS CHAR) = ?
+             LIMIT 1
+         """;
 
-            var resultados = jdbcTemplate.queryForList(sqlFactura, clean, clean);
-            if (resultados.isEmpty()) {
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("No se encontró ninguna factura con ese número.");
-            }
+         var resultados = jdbcTemplate.queryForList(sqlFactura, clean, clean);
+         if (resultados.isEmpty()) {
+             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("No se encontró ninguna factura con ese número.");
+         }
 
-            var f = resultados.get(0);
-            Map<String, Object> facturaData = new HashMap<>();;
-            facturaData.put("id_factura", f.get("id_factura"));
-            facturaData.put("numero_factura", f.get("numero_factura"));
-            facturaData.put("fecha_factura", f.get("fecha_factura"));
-            facturaData.put("total_factura", f.get("total_factura"));
-            facturaData.put("id_orden", f.get("id_orden"));
-            facturaData.put("metodo_pago", f.get("metodo_pago"));
+         var f = resultados.get(0);
+         Map<String, Object> facturaData = new HashMap<>();
+         facturaData.put("id_factura", f.get("id_factura"));
+         facturaData.put("numero_factura", f.get("numero_factura"));
+         facturaData.put("fecha_factura", f.get("fecha_factura"));
+         facturaData.put("total_factura", f.get("total_factura"));
+         facturaData.put("id_orden", f.get("id_orden"));
+         facturaData.put("metodo_pago", f.get("metodo_pago"));
 
-            Object idOrdenObj = f.get("id_orden");
-            Object detalles = Collections.emptyList();
+         Object idOrdenObj = f.get("id_orden");
+         Object detalles = Collections.emptyList();
 
-            if (idOrdenObj != null) {
-                var ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE 1 = 0");
-                try {
-                    ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE id_orden_servido = ?", idOrdenObj);
-                } catch (Exception e1) {
-                    try {
-                        ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE id_orden = ?", idOrdenObj);
-                    } catch (Exception ignored) {}
-                }
+         if (idOrdenObj != null) {
+             var ordenes = jdbcTemplate.queryForList("SELECT 1 WHERE 1 = 0");
+             String[] tablasOrden = {"orden_servicio", "orden_servido", "orden"};
+             String[] colsOrden = {"id_orden", "id_orden_servicio", "id_orden_servido"};
 
-                if (!ordenes.isEmpty()) {
-                    var o = ordenes.get(0);
-                    Object idPacienteObj = o.get("id_paciente");
-                    Object idSedeObj = o.get("id_sede");
+             for (String tabla : tablasOrden) {
+                 for (String col : colsOrden) {
+                     try {
+                         var res = jdbcTemplate.queryForList("SELECT * FROM " + tabla + " WHERE " + col + " = ?", idOrdenObj);
+                         if (!res.isEmpty()) {
+                             ordenes = res;
+                             break;
+                         }
+                     } catch (Exception ignored) {}
+                 }
+                 if (!ordenes.isEmpty()) break;
+             }
 
-                    if (idPacienteObj != null) {
-                        var pacientes = jdbcTemplate.queryForList("SELECT * FROM paciente WHERE id_paciente = ?", idPacienteObj);
-                        if (!pacientes.isEmpty()) {
-                            var p = pacientes.get(0);
-                            facturaData.put("nombre_paciente", p.get("nombre_paciente") != null ? p.get("nombre_paciente") : p.get("nombre"));
-                            facturaData.put("documento_paciente", p.get("documento_paciente") != null ? p.get("documento_paciente") : p.get("documento"));
-                            facturaData.put("direccion_paciente", p.get("direccion_paciente") != null ? p.get("direccion_paciente") : p.get("direccion"));
-                            facturaData.put("telefono_paciente", p.get("telefono_paciente") != null ? p.get("telefono_paciente") : p.get("telefono"));
-                            Object correo = p.get("email_paciente") != null ? p.get("email_paciente") : (p.get("email") != null ? p.get("email") : p.get("correo"));
-                            facturaData.put("email_paciente", correo);
-                        }
-                    }
+             if (!ordenes.isEmpty()) {
+                 var o = ordenes.get(0);
+                 Object idPacienteObj = o.get("id_paciente");
+                 Object idSedeObj = o.get("id_sede");
 
-                    if (idSedeObj != null) {
-                        var sedes = jdbcTemplate.queryForList("SELECT * FROM sede WHERE id_sede = ?", idSedeObj);
-                        if (!sedes.isEmpty()) {
-                            var s = sedes.get(0);
-                            facturaData.put("nombre_sede", s.get("nombre_sede") != null ? s.get("nombre_sede") : s.get("nombre"));
-                        }
-                    }
-                }
+                 if (idPacienteObj != null) {
+                     var pacientes = jdbcTemplate.queryForList("SELECT * FROM paciente WHERE id_paciente = ?", idPacienteObj);
+                     if (!pacientes.isEmpty()) {
+                         var p = pacientes.get(0);
+                         facturaData.put("nombre_paciente", p.get("nombre_paciente") != null ? p.get("nombre_paciente") : p.get("nombre"));
+                         facturaData.put("documento_paciente", p.get("documento_paciente") != null ? p.get("documento_paciente") : p.get("documento"));
+                         facturaData.put("direccion_paciente", p.get("direccion_paciente") != null ? p.get("direccion_paciente") : p.get("direccion"));
+                         facturaData.put("telefono_paciente", p.get("telefono_paciente") != null ? p.get("telefono_paciente") : p.get("telefono"));
+                         Object correo = p.get("email_paciente") != null ? p.get("email_paciente") : (p.get("email") != null ? p.get("email") : p.get("correo"));
+                         facturaData.put("email_paciente", correo);
+                     }
+                 }
 
-                String sqlDetalles = """
-                    SELECT d.id_estudio, e.nombre AS nombre_estudio, e.codigo_cups,
-                           d.cantidad, d.subtotal, d.observacion
-                    FROM detalle_orden d
-                    INNER JOIN estudio e ON d.id_estudio = e.id_estudio
-                    WHERE d.id_orden = ?
-                """;
-                detalles = jdbcTemplate.queryForList(sqlDetalles, idOrdenObj);
-            }
+                 if (idSedeObj != null) {
+                     var sedes = jdbcTemplate.queryForList("SELECT * FROM sede WHERE id_sede = ?", idSedeObj);
+                     if (!sedes.isEmpty()) {
+                         var s = sedes.get(0);
+                         facturaData.put("nombre_sede", s.get("nombre_sede") != null ? s.get("nombre_sede") : s.get("nombre"));
+                     }
+                 }
+             }
 
-            facturaData.put("detalles", detalles);
-            return ResponseEntity.ok(facturaData);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Error al buscar factura: " + e.getMessage());
-        }
-    }
+             try {
+                 String sqlDetalles = """
+                     SELECT d.id_estudio, e.nombre AS nombre_estudio, e.codigo_cups,
+                            d.cantidad, d.subtotal, d.observacion
+                     FROM detalle_orden d
+                     INNER JOIN estudio e ON d.id_estudio = e.id_estudio
+                     WHERE d.id_orden = ?
+                 """;
+                 detalles = jdbcTemplate.queryForList(sqlDetalles, idOrdenObj);
+             } catch (Exception ignored) {}
+         }
+
+         facturaData.put("detalles", detalles);
+         return ResponseEntity.ok(facturaData);
+     } catch (Exception e) {
+         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                 .body("Error al buscar factura: " + e.getMessage());
+     }
+ }
 
     // 4. VALIDAR CREDENCIALES DE USUARIO ADMINISTRADOR
     @PostMapping("/validar-admin")
