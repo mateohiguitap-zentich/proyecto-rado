@@ -693,173 +693,547 @@ async function cargarMetricasDashboard(idSede) {
 }
 
 // =====================================================================
-// MÓDULO DE FACTURACIÓN ELECTRÓNICA
+// MÓDULO DE FACTURACIÓN ELECTRÓNICA (CREAR, BUSCAR, EDITAR, PDF, ELIMINAR)
 // =====================================================================
 document.addEventListener("DOMContentLoaded", function() {
     const tablaEstudios = document.getElementById('tablaEstudiosCobrar');
     const totalInput = document.getElementById('totalAPagar');
-    // Seleccionamos el botón de Guardar (el verde de la cabecera)
-    const btnGuardarFactura = document.querySelector('header .btn-success'); 
+    if (!tablaEstudios || !totalInput) return;
 
-    if (tablaEstudios && totalInput) {
-        // 1. Extraer los datos guardados de la Orden Virtual reciente
-        const nombre = localStorage.getItem('rado_nombre') || 'Paciente no seleccionado';
-        const documento = localStorage.getItem('rado_documento') || 'N/A';
-        const direccion = localStorage.getItem('rado_direccion') || '';
-        const telefono = localStorage.getItem('rado_telefono') || '';
-        const correo = localStorage.getItem('rado_correo') || '';
-        
-        const idOrden = localStorage.getItem('rado_ultima_orden_id');
-        const estudiosJson = localStorage.getItem('rado_estudios_orden_json');
-        const sedeNombre = localStorage.getItem('rado_sede_nombre') || 'Sede Principal';
+    const API_FACT = 'https://proyecto-rado.onrender.com/api/facturacion';
 
-        // 2. Llenar los datos visuales del paciente y la clínica
-        const inputNumFactura = document.getElementById('numFactura');
-        const inputNombre = document.getElementById('nombrePacienteFac');
-        const inputDoc = document.getElementById('docPacienteFac');
-        const spanSede = document.getElementById('infoSedeFactura');
-        
-        // Elementos de contacto
-        const inputDireccion = document.getElementById('dirPacienteFac'); 
-        const inputTelefono = document.getElementById('telPacienteFac');
-        const inputCorreo = document.getElementById('emailPacienteFac');
+    const btnGuardarFactura = document.getElementById('btnGuardarFactura');
+    const btnEditarFactura = document.getElementById('btnEditarFactura');
+    const btnBuscarFactura = document.getElementById('btnBuscarFactura');
+    const btnDescargarFacturaPDF = document.getElementById('btnDescargarFacturaPDF');
+    const btnEliminarFactura = document.getElementById('btnEliminarFactura');
 
-        if (inputNombre) inputNombre.value = nombre;
-        if (inputDoc) inputDoc.value = documento;
-        if (inputDireccion) inputDireccion.value = direccion;
-        if (inputTelefono) inputTelefono.value = telefono;
-        if (inputCorreo) inputCorreo.value = correo;
-        if (inputNumFactura && idOrden) inputNumFactura.value = "ORD-00" + idOrden;
-        if (spanSede) spanSede.textContent = "Sede: " + sedeNombre;
+    const inputNumFactura = document.getElementById('numFactura');
+    const inputNombre = document.getElementById('nombrePacienteFac');
+    const inputDoc = document.getElementById('docPacienteFac');
+    const spanSede = document.getElementById('infoSedeFactura');
+    const inputDireccion = document.getElementById('dirPacienteFac');
+    const inputTelefono = document.getElementById('telPacienteFac');
+    const inputCorreo = document.getElementById('emailPacienteFac');
+    const selectMetodoPago = document.getElementById('metodoPago');
 
-        // 3. Llenar la tabla de estudios a cobrar
-        if (estudiosJson) {
-            const estudios = JSON.parse(estudiosJson);
-            tablaEstudios.innerHTML = ''; // Limpiar el mensaje inicial
+    // Estado de factura consultada/en edición
+    let facturaCargada = null;
+    let modoEdicion = false;
+    let credencialesAdminValidadas = null;
 
-            estudios.forEach(est => {
-                const observacionTexto = est.observacion ? est.observacion : 'N/A';
-                tablaEstudios.innerHTML += `
-                    <tr data-idestudio="${est.idEstudio}" data-observacion="${est.observacion}">
-                        <td class="small fw-bold">${est.nombre}</td>
-                        <td class="small text-muted">${observacionTexto}</td>
-                        <td>
-                            <input type="number" class="form-control form-control-sm text-end input-precio fw-bold text-primary" placeholder="Ej: 25000" min="0">
-                        </td>
-                    </tr>
-                `;
+    // 1. Cargar datos si viene de una Orden Virtual reciente
+    const nombre = localStorage.getItem('rado_nombre') || 'Paciente no seleccionado';
+    const documento = localStorage.getItem('rado_documento') || 'N/A';
+    const direccion = localStorage.getItem('rado_direccion') || '';
+    const telefono = localStorage.getItem('rado_telefono') || '';
+    const correo = localStorage.getItem('rado_correo') || '';
+    const idOrden = localStorage.getItem('rado_ultima_orden_id');
+    const estudiosJson = localStorage.getItem('rado_estudios_orden_json');
+    const sedeNombre = localStorage.getItem('rado_sede_nombre') || 'Sede Principal';
+
+    if (inputNombre) inputNombre.value = nombre;
+    if (inputDoc) inputDoc.value = documento;
+    if (inputDireccion) inputDireccion.value = direccion;
+    if (inputTelefono) inputTelefono.value = telefono;
+    if (inputCorreo) inputCorreo.value = correo;
+    if (inputNumFactura && idOrden) inputNumFactura.value = "ORD-00" + idOrden;
+    if (spanSede) spanSede.textContent = "Sede: " + sedeNombre;
+
+    if (estudiosJson) {
+        const estudios = JSON.parse(estudiosJson);
+        tablaEstudios.innerHTML = '';
+        estudios.forEach(est => {
+            const observacionTexto = est.observacion ? est.observacion : 'N/A';
+            tablaEstudios.innerHTML += `
+                <tr data-idestudio="${est.idEstudio}" data-observacion="${est.observacion}">
+                    <td class="small fw-bold">${est.nombre}</td>
+                    <td class="small text-muted">${observacionTexto}</td>
+                    <td>
+                        <input type="number" class="form-control form-control-sm text-end input-precio fw-bold text-primary" placeholder="Ej: 25000" min="0">
+                    </td>
+                </tr>
+            `;
+        });
+    }
+
+    function calcularTotal() {
+        let total = 0;
+        document.querySelectorAll('.input-precio').forEach(input => {
+            total += parseFloat(input.value) || 0;
+        });
+        const formater = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 0 });
+        totalInput.value = formater.format(total);
+        totalInput.dataset.valorReal = total;
+    }
+
+    tablaEstudios.addEventListener('input', function(e) {
+        if (e.target.classList.contains('input-precio')) calcularTotal();
+    });
+
+    // Función auxiliar: Verificar Rol Administrativo + Contraseña
+    async function solicitarAutorizacionAdmin(accionTexto) {
+        const rolActual = (localStorage.getItem('rado_rol') || '').toUpperCase();
+        const usuarioActual = localStorage.getItem('rado_usuario_nombre') || '';
+
+        if (!rolActual.includes('ADMIN')) {
+            await Swal.fire({
+                icon: 'error',
+                title: 'Acceso Restringido',
+                text: `Solo un usuario con rol administrativo puede ${accionTexto}.`,
+                confirmButtonColor: '#2D89EF'
             });
+            return null;
         }
 
-        // 4. Lógica para calcular el total automático
-        function calcularTotal() {
-            let total = 0;
-            const inputsPrecio = document.querySelectorAll('.input-precio');
-            inputsPrecio.forEach(input => {
-                const valor = parseFloat(input.value) || 0;
-                total += valor;
-            });
-            
-            // Formatear a pesos para la vista
-            const formater = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 0 });
-            totalInput.value = formater.format(total);
-            
-            // Guardar el número crudo en un atributo oculto para enviarlo al backend
-            totalInput.dataset.valorReal = total; 
-        }
-
-        // Escuchar cuando el cajero digita un precio
-        tablaEstudios.addEventListener('input', function(e) {
-            if (e.target.classList.contains('input-precio')) {
-                calcularTotal();
+        const { value: password } = await Swal.fire({
+            title: 'Autorización Administrativa',
+            text: `Ingrese su contraseña (${usuarioActual}) para ${accionTexto}:`,
+            input: 'password',
+            inputPlaceholder: 'Contraseña del administrador',
+            showCancelButton: true,
+            confirmButtonText: 'Autorizar',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#2D89EF',
+            inputValidator: (val) => {
+                if (!val) return 'Debe ingresar su contraseña.';
             }
         });
 
-        // 5. Enviar la Factura al Backend al hacer clic en "Guardar"
-        if (btnGuardarFactura) {
-            btnGuardarFactura.addEventListener('click', async function() {
-                if (!idOrden) {
-                    return Swal.fire({ icon: 'warning', title: 'Sin Orden Activa', text: 'Vaya a "Orden Virtual" y genere una primero.', confirmButtonColor: '#2D89EF' });
-                }
+        if (!password) return null;
 
-                const metodoPago = document.getElementById('metodoPago').value;
-                if (!metodoPago) {
-                    return Swal.fire({ icon: 'warning', title: 'Falta Método de Pago', text: 'Por favor seleccione un Método de Pago antes de guardar.', confirmButtonColor: '#2D89EF' });
-                }
+        try {
+            const resp = await fetch(`${API_FACT}/validar-admin`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nombreUsuario: usuarioActual, password })
+            });
 
-                const totalFactura = parseFloat(totalInput.dataset.valorReal) || 0;
-                if (totalFactura <= 0) {
-                    return Swal.fire({ icon: 'warning', title: 'Total en Cero', text: 'El Total a Pagar no puede ser cero. Asigne precios a los estudios.', confirmButtonColor: '#2D89EF' });
-                }
-
-                // Empaquetar los estudios y sus precios
-                const detallesDTO = [];
-                const filas = tablaEstudios.querySelectorAll('tr');
-                
-                filas.forEach(fila => {
-                    const idEst = fila.dataset.idestudio;
-                    const obs = fila.dataset.observacion;
-                    const precioInput = fila.querySelector('.input-precio').value;
-                    const subtotal = parseFloat(precioInput) || 0;
-
-                    // Solo guardamos los estudios con valor
-                    if (subtotal > 0) {
-                        detallesDTO.push({
-                            idEstudio: parseInt(idEst),
-                            cantidad: 1,
-                            subtotal: subtotal,
-                            observacion: obs === 'undefined' ? '' : obs
-                        });
-                    }
+            if (!resp.ok) {
+                await Swal.fire({
+                    icon: 'error',
+                    title: 'Contraseña Incorrecta',
+                    text: 'No se pudo verificar la autorización administrativa.',
+                    confirmButtonColor: '#2D89EF'
                 });
+                return null;
+            }
+            return { nombreUsuario: usuarioActual, password };
+        } catch (err) {
+            await Swal.fire({ icon: 'error', title: 'Error de conexión', text: 'No se pudo validar con el servidor.' });
+            return null;
+        }
+    }
 
-                if (detallesDTO.length === 0) {
-                    return Swal.fire({ icon: 'warning', title: 'Precios Inválidos', text: 'Debe asignar un precio válido a los estudios.', confirmButtonColor: '#2D89EF' });
-                }
-
-                const facturacionDTO = {
-                    idOrden: parseInt(idOrden),
-                    totalFactura: totalFactura,
-                    metodoPago: metodoPago,
-                    detalles: detallesDTO
-                };
-
-                try {
-                    const response = await fetch('https://proyecto-rado.onrender.com/api/facturacion/cobrar', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(facturacionDTO)
-                    });
-
-                    if (response.status === 201) {
-                        Swal.fire({
-                            title: '¡Factura Generada!',
-                            text: 'La factura ha sido generada y cobrada con éxito.',
-                            icon: 'success',
-                            confirmButtonColor: '#2D89EF',
-                            timer: 3000,
-                            timerProgressBar: true
-                        }).then(() => {
-                            // Limpiamos la memoria
-                            localStorage.removeItem('rado_ultima_orden_id');
-                            localStorage.removeItem('rado_estudios_orden_json');
-                            localStorage.removeItem('rado_direccion');
-                            localStorage.removeItem('rado_telefono');
-                            localStorage.removeItem('rado_correo');
-                            
-                            // Redirigir al Dashboard
-                            window.location.href = "dashboard.html";
-                        });
-                    } else {
-                        const errorMsg = await response.text();
-                        Swal.fire({ icon: 'error', title: 'Error al facturar', text: errorMsg, confirmButtonColor: '#2D89EF' });
-                    }
-                } catch (error) {
-                    console.error("Error crítico:", error);
-                    Swal.fire({ icon: 'error', title: 'Error de conexión', text: 'No se pudo conectar con el servidor backend.', confirmButtonColor: '#2D89EF' });
+    // =========================================================
+    // 2. BUSCAR FACTURA POR NÚMERO (Reemplaza "Enviar")
+    // =========================================================
+    if (btnBuscarFactura) {
+        btnBuscarFactura.addEventListener('click', async function() {
+            const { value: numBuscar } = await Swal.fire({
+                title: 'Buscar Factura',
+                input: 'text',
+                inputLabel: 'Ingrese el número de factura (Ej: FAC-0001 o 1)',
+                inputPlaceholder: 'Número de factura...',
+                showCancelButton: true,
+                confirmButtonText: 'Buscar',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#2D89EF',
+                inputValidator: (val) => {
+                    if (!val || !val.trim()) return 'Digite un número de factura válido.';
                 }
             });
-        }
+
+            if (!numBuscar) return;
+
+            try {
+                const resp = await fetch(`${API_FACT}/buscar/${encodeURIComponent(numBuscar.trim())}`);
+                if (!resp.ok) {
+                    const msg = await resp.text();
+                    return Swal.fire({ icon: 'warning', title: 'No encontrada', text: msg, confirmButtonColor: '#2D89EF' });
+                }
+
+                const data = await resp.json();
+                facturaCargada = data;
+                modoEdicion = false;
+                credencialesAdminValidadas = null;
+
+                // Bloquear número de factura hasta que pulse Editar
+                inputNumFactura.setAttribute('readonly', true);
+                inputNumFactura.classList.add('bg-light', 'text-danger');
+                inputNumFactura.classList.remove('border-warning', 'bg-white');
+
+                inputNumFactura.value = data.numero_factura || `FAC-${String(data.id_factura).padStart(4, '0')}`;
+                inputNombre.value = data.nombre_paciente || 'No registrado';
+                inputDoc.value = data.documento_paciente || 'N/A';
+                inputDireccion.value = data.direccion_paciente || 'No registrada';
+                inputTelefono.value = data.telefono_paciente || 'No registrado';
+                inputCorreo.value = data.email_paciente || 'No registrado';
+                if (spanSede) spanSede.textContent = "Sede: " + (data.nombre_sede || sedeNombre);
+
+                if (data.metodo_pago) {
+                    selectMetodoPago.value = data.metodo_pago.toLowerCase();
+                }
+
+                const totalVal = parseFloat(data.total_factura) || 0;
+                totalInput.value = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 0 }).format(totalVal);
+                totalInput.dataset.valorReal = totalVal;
+
+                // Pintar estudios facturados
+                tablaEstudios.innerHTML = '';
+                const detalles = data.detalles || [];
+                if (detalles.length === 0) {
+                    tablaEstudios.innerHTML = '<tr><td colspan="3" class="text-center text-muted small">Sin estudios detallados</td></tr>';
+                } else {
+                    detalles.forEach(det => {
+                        const sub = parseFloat(det.subtotal) || 0;
+                        tablaEstudios.innerHTML += `
+                            <tr>
+                                <td class="small fw-bold">${det.nombre_estudio}</td>
+                                <td class="small text-muted">${det.observacion || 'N/A'}</td>
+                                <td class="text-end small fw-bold text-primary">$ ${sub.toLocaleString('es-CO')}</td>
+                            </tr>
+                        `;
+                    });
+                }
+
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Factura Cargada',
+                    text: `Mostrando factura ${inputNumFactura.value}`,
+                    timer: 1500,
+                    showConfirmButton: false
+                });
+
+            } catch (error) {
+                console.error(error);
+                Swal.fire({ icon: 'error', title: 'Error', text: 'Error de conexión al buscar la factura.' });
+            }
+        });
+    }
+
+    // =========================================================
+    // 3. EDITAR NÚMERO DE FACTURA (SOLO ROL ADMINISTRATIVO)
+    // =========================================================
+    if (btnEditarFactura) {
+        btnEditarFactura.addEventListener('click', async function() {
+            if (!facturaCargada || !facturaCargada.id_factura) {
+                return Swal.fire({
+                    icon: 'info',
+                    title: 'Busque una factura primero',
+                    text: 'Use el botón "Buscar" para cargar la factura que desea editar.',
+                    confirmButtonColor: '#2D89EF'
+                });
+            }
+
+            const auth = await solicitarAutorizacionAdmin('editar el número de factura');
+            if (!auth) return;
+
+            credencialesAdminValidadas = auth;
+            modoEdicion = true;
+
+            // Desbloquear SOLO el campo Número de Factura
+            inputNumFactura.removeAttribute('readonly');
+            inputNumFactura.classList.remove('bg-light', 'text-danger');
+            inputNumFactura.classList.add('bg-white', 'border-warning', 'text-dark');
+            inputNumFactura.focus();
+            inputNumFactura.select();
+
+            Swal.fire({
+                icon: 'info',
+                title: 'Edición Habilitada',
+                text: 'Modifique el Número de Factura y haga clic en "Guardar" para confirmar el cambio.',
+                confirmButtonColor: '#2D89EF'
+            });
+        });
+    }
+
+    // =========================================================
+    // 4. GUARDAR (NUEVA FACTURA O ACTUALIZACIÓN DE EDICIÓN)
+    // =========================================================
+    if (btnGuardarFactura) {
+        btnGuardarFactura.addEventListener('click', async function() {
+            // CASO A: Guardar edición del número de factura existente
+            if (modoEdicion && facturaCargada) {
+                const nuevoNumero = inputNumFactura.value.trim();
+                if (!nuevoNumero) {
+                    return Swal.fire({ icon: 'warning', title: 'Campo vacío', text: 'El número de factura no puede estar vacío.' });
+                }
+
+                try {
+                    const resp = await fetch(`${API_FACT}/editar/${facturaCargada.id_factura}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            numeroFactura: nuevoNumero,
+                            metodoPago: selectMetodoPago.value,
+                            nombreUsuario: credencialesAdminValidadas.nombreUsuario,
+                            password: credencialesAdminValidadas.password
+                        })
+                    });
+
+                    if (!resp.ok) {
+                        const errText = await resp.text();
+                        return Swal.fire({ icon: 'error', title: 'No se pudo actualizar', text: errText });
+                    }
+
+                    const resData = await resp.json();
+                    facturaCargada.numero_factura = resData.numeroFactura;
+                    facturaCargada.metodo_pago = selectMetodoPago.value;
+                    modoEdicion = false;
+
+                    inputNumFactura.setAttribute('readonly', true);
+                    inputNumFactura.classList.add('bg-light', 'text-danger');
+                    inputNumFactura.classList.remove('border-warning', 'bg-white');
+
+                    return Swal.fire({
+                        icon: 'success',
+                        title: '¡Factura Actualizada!',
+                        text: `Nuevo número guardado: ${resData.numeroFactura}`,
+                        confirmButtonColor: '#2D89EF'
+                    });
+                } catch (err) {
+                    return Swal.fire({ icon: 'error', title: 'Error de conexión', text: 'No se pudo guardar el cambio.' });
+                }
+            }
+
+            // CASO B: Crear y cobrar una factura nueva desde Orden Virtual
+            if (!idOrden) {
+                return Swal.fire({ icon: 'warning', title: 'Sin Orden Activa', text: 'Vaya a "Orden Virtual" y genere una primero.', confirmButtonColor: '#2D89EF' });
+            }
+
+            const metodoPago = selectMetodoPago.value;
+            if (!metodoPago) {
+                return Swal.fire({ icon: 'warning', title: 'Falta Método de Pago', text: 'Seleccione un Método de Pago antes de guardar.', confirmButtonColor: '#2D89EF' });
+            }
+
+            const totalFactura = parseFloat(totalInput.dataset.valorReal) || 0;
+            if (totalFactura <= 0) {
+                return Swal.fire({ icon: 'warning', title: 'Total en Cero', text: 'Asigne precios válidos a los estudios.', confirmButtonColor: '#2D89EF' });
+            }
+
+            const detallesDTO = [];
+            tablaEstudios.querySelectorAll('tr').forEach(fila => {
+                const idEst = fila.dataset.idestudio;
+                const obs = fila.dataset.observacion;
+                const inputPrecio = fila.querySelector('.input-precio');
+                const subtotal = inputPrecio ? (parseFloat(inputPrecio.value) || 0) : 0;
+
+                if (subtotal > 0) {
+                    detallesDTO.push({
+                        idEstudio: parseInt(idEst),
+                        cantidad: 1,
+                        subtotal: subtotal,
+                        observacion: obs === 'undefined' ? '' : obs
+                    });
+                }
+            });
+
+            if (detallesDTO.length === 0) {
+                return Swal.fire({ icon: 'warning', title: 'Precios Inválidos', text: 'Debe asignar un precio válido a los estudios.', confirmButtonColor: '#2D89EF' });
+            }
+
+            try {
+                const response = await fetch(`${API_FACT}/cobrar`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        idOrden: parseInt(idOrden),
+                        totalFactura: totalFactura,
+                        metodoPago: metodoPago,
+                        detalles: detallesDTO
+                    })
+                });
+
+                if (response.status === 201) {
+                    const creada = await response.json();
+                    await Swal.fire({
+                        title: '¡Factura Generada!',
+                        text: `Factura ${creada.numeroFactura || ''} cobrada con éxito.`,
+                        icon: 'success',
+                        confirmButtonColor: '#2D89EF'
+                    });
+
+                    localStorage.removeItem('rado_ultima_orden_id');
+                    localStorage.removeItem('rado_estudios_orden_json');
+                    localStorage.removeItem('rado_direccion');
+                    localStorage.removeItem('rado_telefono');
+                    localStorage.removeItem('rado_correo');
+                    window.location.href = "dashboard.html";
+                } else {
+                    const errorMsg = await response.text();
+                    Swal.fire({ icon: 'error', title: 'Error al facturar', text: errorMsg, confirmButtonColor: '#2D89EF' });
+                }
+            } catch (error) {
+                console.error("Error crítico:", error);
+                Swal.fire({ icon: 'error', title: 'Error de conexión', text: 'No se pudo conectar con el servidor backend.' });
+            }
+        });
+    }
+
+    // =========================================================
+    // 5. ELIMINAR FACTURA (SOLO ROL ADMINISTRATIVO)
+    // =========================================================
+    if (btnEliminarFactura) {
+        btnEliminarFactura.addEventListener('click', async function() {
+            if (!facturaCargada || !facturaCargada.id_factura) {
+                return Swal.fire({
+                    icon: 'info',
+                    title: 'Busque una factura primero',
+                    text: 'Use el botón "Buscar" para cargar la factura que desea eliminar.',
+                    confirmButtonColor: '#2D89EF'
+                });
+            }
+
+            const auth = await solicitarAutorizacionAdmin(`eliminar la factura ${inputNumFactura.value}`);
+            if (!auth) return;
+
+            const confirmacion = await Swal.fire({
+                title: `¿Eliminar factura ${inputNumFactura.value}?`,
+                text: 'Esta acción borrará permanentemente la factura del sistema.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, eliminar',
+                cancelButtonText: 'Cancelar'
+            });
+
+            if (!confirmacion.isConfirmed) return;
+
+            try {
+                const resp = await fetch(`${API_FACT}/eliminar/${facturaCargada.id_factura}`, {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(auth)
+                });
+
+                if (!resp.ok) {
+                    const msg = await resp.text();
+                    return Swal.fire({ icon: 'error', title: 'No se pudo eliminar', text: msg });
+                }
+
+                await Swal.fire({
+                    icon: 'success',
+                    title: 'Factura Eliminada',
+                    text: 'El registro fue eliminado correctamente.',
+                    confirmButtonColor: '#2D89EF'
+                });
+                window.location.reload();
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Error de conexión', text: 'No se pudo comunicar con el servidor.' });
+            }
+        });
+    }
+
+    // =========================================================
+    // 6. DESCARGAR FACTURA EN PDF (Reemplaza "Cargar")
+    // =========================================================
+    if (btnDescargarFacturaPDF) {
+        btnDescargarFacturaPDF.addEventListener('click', function() {
+            if (!facturaCargada && !idOrden) {
+                return Swal.fire({
+                    icon: 'info',
+                    title: 'Sin datos para exportar',
+                    text: 'Busque primero una factura con el botón "Buscar".',
+                    confirmButtonColor: '#2D89EF'
+                });
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+
+            const numFac = inputNumFactura.value || 'FAC-000';
+            const pacNombre = inputNombre.value || 'N/A';
+            const pacDoc = inputDoc.value || 'N/A';
+            const pacDir = inputDireccion.value || 'No registrada';
+            const pacTel = inputTelefono.value || 'No registrado';
+            const pacEmail = inputCorreo.value || 'No registrado';
+            const sedeTxt = spanSede ? spanSede.textContent.replace('Sede:', '').trim() : 'Principal';
+            const metodoTxt = selectMetodoPago.options[selectMetodoPago.selectedIndex]?.text || 'N/A';
+            const totalTxt = totalInput.value || '0';
+            const fechaTxt = facturaCargada?.fecha_factura
+                ? new Date(facturaCargada.fecha_factura).toLocaleDateString('es-CO')
+                : new Date().toLocaleDateString('es-CO');
+
+            // Encabezado corporativo
+            doc.setFillColor(13, 71, 161);
+            doc.rect(0, 0, 216, 28, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(15);
+            doc.setFont('helvetica', 'bold');
+            doc.text('CLÍNICA INTEGRAL RADO S.A.S', 14, 12);
+            doc.setFontSize(9.5);
+            doc.setFont('helvetica', 'normal');
+            doc.text('NIT: 900.123.456-7  |  Resolución DIAN N° 18764005551234', 14, 18);
+            doc.text(`FACTURA ELECTRÓNICA: ${numFac}  |  Fecha: ${fechaTxt}`, 14, 24);
+
+            // Datos del Paciente y Pago
+            doc.setTextColor(33, 37, 41);
+            doc.setFontSize(10);
+            doc.setFont('helvetica', 'bold');
+            doc.text('DATOS DEL PACIENTE', 14, 38);
+            doc.text('INFORMACIÓN DE PAGO', 120, 38);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.text(`Nombre: ${pacNombre}`, 14, 44);
+            doc.text(`Documento: ${pacDoc}`, 14, 50);
+            doc.text(`Dirección: ${pacDir}`, 14, 56);
+            doc.text(`Teléfono: ${pacTel}  |  Email: ${pacEmail}`, 14, 62);
+
+            doc.text(`Sede: ${sedeTxt}`, 120, 44);
+            doc.text(`Método de Pago: ${metodoTxt}`, 120, 50);
+            doc.setFont('helvetica', 'bold');
+            doc.text(`TOTAL PAGADO: $ ${totalTxt}`, 120, 56);
+
+            // Tabla de estudios cobrados
+            const filas = [];
+            if (facturaCargada && facturaCargada.detalles) {
+                facturaCargada.detalles.forEach((d, idx) => {
+                    filas.push([
+                        idx + 1,
+                        d.codigo_cups || 'N/A',
+                        d.nombre_estudio,
+                        d.observacion || 'Sin observaciones',
+                        `$ ${(parseFloat(d.subtotal) || 0).toLocaleString('es-CO')}`
+                    ]);
+                });
+            } else {
+                tablaEstudios.querySelectorAll('tr').forEach((tr, idx) => {
+                    const tds = tr.querySelectorAll('td');
+                    if (tds.length >= 3) {
+                        const inputP = tds[2].querySelector('input');
+                        const val = inputP ? (parseFloat(inputP.value) || 0) : 0;
+                        filas.push([idx + 1, 'N/A', tds[0].textContent.trim(), tds[1].textContent.trim(), `$ ${val.toLocaleString('es-CO')}`]);
+                    }
+                });
+            }
+
+            doc.autoTable({
+                startY: 70,
+                head: [['#', 'CUPS', 'Estudio Radiológico', 'Observación', 'Subtotal']],
+                body: filas,
+                theme: 'grid',
+                headStyles: { fillColor: [13, 71, 161], textColor: 255, fontStyle: 'bold' },
+                styles: { fontSize: 8.5, cellPadding: 3 },
+                columnStyles: {
+                    0: { cellWidth: 10, halign: 'center' },
+                    1: { cellWidth: 22, halign: 'center' },
+                    2: { cellWidth: 72 },
+                    3: { cellWidth: 54 },
+                    4: { cellWidth: 30, halign: 'right' }
+                },
+                margin: { left: 14, right: 14 }
+            });
+
+            const finalY = doc.lastAutoTable.finalY + 12;
+            doc.setFontSize(10);
+            doc.setFont('helvetica', 'bold');
+            doc.text(`TOTAL FACTURA: $ ${totalTxt} COP`, 202, finalY, { align: 'right' });
+
+            doc.save(`Factura_RADO_${numFac}.pdf`);
+        });
     }
 });
 
