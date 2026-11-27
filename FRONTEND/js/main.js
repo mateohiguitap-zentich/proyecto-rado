@@ -737,7 +737,19 @@ document.addEventListener("DOMContentLoaded", function() {
     if (inputDireccion) inputDireccion.value = direccion;
     if (inputTelefono) inputTelefono.value = telefono;
     if (inputCorreo) inputCorreo.value = correo;
-    if (inputNumFactura && idOrden) inputNumFactura.value = "ORD-00" + idOrden;
+    if (inputNumFactura && idOrden) {
+    inputNumFactura.value = "FAC-" + String(idOrden).padStart(4, '0');
+
+    // Consulta en el backend el consecutivo exacto que asignará la tabla factura
+    fetch(`${API_FACT}/siguiente-numero`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+            if (data && data.siguienteNumero && !facturaCargada) {
+                inputNumFactura.value = data.siguienteNumero;
+            }
+        })
+        .catch(() => {});
+}
     if (spanSede) spanSede.textContent = "Sede: " + sedeNombre;
 
     if (estudiosJson) {
