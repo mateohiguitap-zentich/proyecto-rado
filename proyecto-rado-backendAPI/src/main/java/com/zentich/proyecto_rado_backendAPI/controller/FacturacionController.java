@@ -103,7 +103,7 @@ public class FacturacionController {
             }
 
             var f = resultados.get(0);
-            var facturaData = new HashMap<String, Object>();
+            var facturaData = new HashMap();
             facturaData.put("id_factura", f.get("id_factura"));
             facturaData.put("numero_factura", f.get("numero_factura"));
             facturaData.put("fecha_factura", f.get("fecha_factura"));
@@ -115,7 +115,15 @@ public class FacturacionController {
             Object detalles = Collections.emptyList();
 
             if (idOrdenObj != null) {
-                var ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE id_orden = ?", idOrdenObj);
+                var ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE 1 = 0");
+                try {
+                    ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE id_orden_servido = ?", idOrdenObj);
+                } catch (Exception e1) {
+                    try {
+                        ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE id_orden = ?", idOrdenObj);
+                    } catch (Exception ignored) {}
+                }
+
                 if (!ordenes.isEmpty()) {
                     var o = ordenes.get(0);
                     Object idPacienteObj = o.get("id_paciente");
