@@ -69,22 +69,31 @@ public class FacturacionController {
         }
     }
 
-    // 2. BUSCAR FACTURA POR NÚMERO O ID
+    // 2. CONSULTAR EL SIGUIENTE CONSECUTIVO DE FACTURA (FAC-XXXX)
+    @GetMapping("/siguiente-numero")
+    public ResponseEntity<?> obtenerSiguienteNumeroFactura() {
+        try {
+            Integer maxId = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(id_factura), 0) FROM factura",
+                Integer.class
+            );
+            int siguiente = (maxId != null ? maxId : 0) + 1;
+            String numeroFormateado = String.format("FAC-%04d", siguiente);
+            return ResponseEntity.ok(Map.of("siguienteNumero", numeroFormateado));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error al calcular consecutivo: " + e.getMessage());
+        }
+    }
+
+    // 3. BUSCAR FACTURA POR NÚMERO O ID (ADAPTABLE A COLUMNAS DE MYSQL)
     @GetMapping("/buscar/{criterio}")
     public ResponseEntity<?> buscarFactura(@PathVariable String criterio) {
         try {
             String clean = criterio.trim();
             String sqlFactura = """
-                SELECT f.id_factura, f.numero_factura, f.fecha_factura, f.total_factura, 
-                       f.id_orden, f.metodo_pago,
-                       p.nombre_paciente, p.documento_paciente, p.direccion_paciente, 
-                       p.telefono_paciente, p.email_paciente,
-                       s.nombre_sede
-                FROM factura f
-                LEFT JOIN orden_servido o ON f.id_orden = o.id_orden
-                LEFT JOIN paciente p ON o.id_paciente = p.id_paciente
-                LEFT JOIN sede s ON o.id_sede = s.id_sede
-                WHERE UPPER(f.numero_factura) = UPPER(?) OR CAST(f.id_factura AS CHAR) = ?
+                SELECT * FROM factura
+                WHERE UPPER(numero_factura) = UPPER(?) OR CAST(id_factura AS CHAR) = ?
                 LIMIT 1
             """;
 
@@ -93,23 +102,58 @@ public class FacturacionController {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("No se encontró ninguna factura con ese número.");
             }
 
-            Map<String, Object> facturaData = new HashMap<>(resultados.get(0));
-            Object idOrdenObj = facturaData.get("id_orden");
+            var f = resultados.get(0);
+            var facturaData = new HashMap<String, Object>();
+            facturaData.put("id_factura", f.get("id_factura"));
+            facturaData.put("numero_factura", f.get("numero_factura"));
+            facturaData.put("fecha_factura", f.get("fecha_factura"));
+            facturaData.put("total_factura", f.get("total_factura"));
+            facturaData.put("id_orden", f.get("id_orden"));
+            facturaData.put("metodo_pago", f.get("metodo_pago"));
+
+            Object idOrdenObj = f.get("id_orden");
+            Object detalles = Collections.emptyList();
 
             if (idOrdenObj != null) {
+                var ordenes = jdbcTemplate.queryForList("SELECT * FROM orden_servido WHERE id_orden = ?", idOrdenObj);
+                if (!ordenes.isEmpty()) {
+                    var o = ordenes.get(0);
+                    Object idPacienteObj = o.get("id_paciente");
+                    Object idSedeObj = o.get("id_sede");
+
+                    if (idPacienteObj != null) {
+                        var pacientes = jdbcTemplate.queryForList("SELECT * FROM paciente WHERE id_paciente = ?", idPacienteObj);
+                        if (!pacientes.isEmpty()) {
+                            var p = pacientes.get(0);
+                            facturaData.put("nombre_paciente", p.get("nombre_paciente") != null ? p.get("nombre_paciente") : p.get("nombre"));
+                            facturaData.put("documento_paciente", p.get("documento_paciente") != null ? p.get("documento_paciente") : p.get("documento"));
+                            facturaData.put("direccion_paciente", p.get("direccion_paciente") != null ? p.get("direccion_paciente") : p.get("direccion"));
+                            facturaData.put("telefono_paciente", p.get("telefono_paciente") != null ? p.get("telefono_paciente") : p.get("telefono"));
+                            Object correo = p.get("email_paciente") != null ? p.get("email_paciente") : (p.get("email") != null ? p.get("email") : p.get("correo"));
+                            facturaData.put("email_paciente", correo);
+                        }
+                    }
+
+                    if (idSedeObj != null) {
+                        var sedes = jdbcTemplate.queryForList("SELECT * FROM sede WHERE id_sede = ?", idSedeObj);
+                        if (!sedes.isEmpty()) {
+                            var s = sedes.get(0);
+                            facturaData.put("nombre_sede", s.get("nombre_sede") != null ? s.get("nombre_sede") : s.get("nombre"));
+                        }
+                    }
+                }
+
                 String sqlDetalles = """
-                    SELECT d.id_estudio, e.nombre AS nombre_estudio, e.codigo_cups, 
+                    SELECT d.id_estudio, e.nombre AS nombre_estudio, e.codigo_cups,
                            d.cantidad, d.subtotal, d.observacion
                     FROM detalle_orden d
                     INNER JOIN estudio e ON d.id_estudio = e.id_estudio
                     WHERE d.id_orden = ?
                 """;
-                var detalles = jdbcTemplate.queryForList(sqlDetalles, idOrdenObj);
-                facturaData.put("detalles", detalles);
-            } else {
-                facturaData.put("detalles", Collections.emptyList());
+                detalles = jdbcTemplate.queryForList(sqlDetalles, idOrdenObj);
             }
 
+            facturaData.put("detalles", detalles);
             return ResponseEntity.ok(facturaData);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -117,7 +161,7 @@ public class FacturacionController {
         }
     }
 
-    // 3. VALIDAR CREDENCIALES DE USUARIO ADMINISTRADOR
+    // 4. VALIDAR CREDENCIALES DE USUARIO ADMINISTRADOR
     @PostMapping("/validar-admin")
     public ResponseEntity<?> validarAdministrador(@RequestBody Map<String, String> credenciales) {
         String nombreUsuario = credenciales.get("nombreUsuario");
@@ -130,7 +174,7 @@ public class FacturacionController {
         return ResponseEntity.ok(Map.of("autorizado", true));
     }
 
-    // 4. EDITAR NÚMERO DE FACTURA (SOLO ADMINISTRADOR)
+    // 5. EDITAR NÚMERO DE FACTURA (SOLO ADMINISTRADOR)
     @PutMapping("/editar/{idFactura}")
     @Transactional
     public ResponseEntity<?> editarFactura(@PathVariable Integer idFactura, @RequestBody Map<String, String> payload) {
@@ -174,7 +218,7 @@ public class FacturacionController {
         ));
     }
 
-    // 5. ELIMINAR FACTURA (SOLO ADMINISTRADOR)
+    // 6. ELIMINAR FACTURA (SOLO ADMINISTRADOR)
     @DeleteMapping("/eliminar/{idFactura}")
     @Transactional
     public ResponseEntity<?> eliminarFactura(@PathVariable Integer idFactura, @RequestBody Map<String, String> credenciales) {
