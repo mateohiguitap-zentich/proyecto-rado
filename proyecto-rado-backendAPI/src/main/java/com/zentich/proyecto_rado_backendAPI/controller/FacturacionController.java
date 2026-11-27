@@ -103,7 +103,7 @@ public class FacturacionController {
             }
 
             var f = resultados.get(0);
-            var facturaData = new HashMap();
+            Map<String, Object> facturaData = new HashMap<>();;
             facturaData.put("id_factura", f.get("id_factura"));
             facturaData.put("numero_factura", f.get("numero_factura"));
             facturaData.put("fecha_factura", f.get("fecha_factura"));
